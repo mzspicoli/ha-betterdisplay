@@ -18,12 +18,30 @@ def flow_unique_id(entry: ConfigEntry, key: str) -> str:
 
 
 @callback
-def is_ignored(hass: HomeAssistant, entry: ConfigEntry, key: str) -> bool:
-    unique_id = flow_unique_id(entry, key)
-    return any(
-        other.source == SOURCE_IGNORE and other.unique_id == unique_id
-        for other in hass.config_entries.async_entries(DOMAIN)
+def ignored_entry(hass: HomeAssistant, unique_id: str) -> ConfigEntry | None:
+    return next(
+        (
+            other
+            for other in hass.config_entries.async_entries(DOMAIN)
+            if other.source == SOURCE_IGNORE and other.unique_id == unique_id
+        ),
+        None,
     )
+
+
+@callback
+def is_ignored(hass: HomeAssistant, entry: ConfigEntry, key: str) -> bool:
+    return ignored_entry(hass, flow_unique_id(entry, key)) is not None
+
+
+async def async_ignore(hass: HomeAssistant, entry: ConfigEntry, key: str, name: str) -> None:
+    """Record a display as ignored, just as the "Discovered" card's Ignore button does."""
+    if not is_ignored(hass, entry, key):
+        await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": SOURCE_IGNORE},
+            data={"unique_id": flow_unique_id(entry, key), "title": name},
+        )
 
 
 @callback

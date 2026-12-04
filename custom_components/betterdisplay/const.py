@@ -8,6 +8,8 @@ UPDATE_INTERVAL_SECONDS = 10
 INPUT_PROBE_ATTEMPTS = 6
 
 CONF_DISPLAYS = "displays"
+# Displays left out during setup, until they have been recorded as ignored.
+CONF_EXCLUDED = "excluded"
 CONF_NEW_DISPLAYS = "new_displays"
 NEW_DISPLAYS_ADD = "add"
 NEW_DISPLAYS_ASK = "ask"

@@ -7,11 +7,13 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import BetterDisplayClient, BetterDisplayError
 from .const import (
     CONF_DISPLAYS,
+    CONF_EXCLUDED,
     CONF_NEW_DISPLAYS,
     DEFAULT_NEW_DISPLAYS,
     DOMAIN,
@@ -19,7 +21,7 @@ from .const import (
     NEW_DISPLAYS_ADD,
     UPDATE_INTERVAL_SECONDS,
 )
-from .discovery import async_announce, async_withdraw, is_ignored
+from .discovery import async_announce, async_ignore, async_withdraw, is_ignored
 from .identity import make_record, match_displays, new_key, uuid_of
 from .migration import async_rekey, legacy_records
 
@@ -43,6 +45,9 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
         self.displays: dict[str, dict] = (
             legacy_records(hass, entry) if self._first_run else deepcopy(entry.data[CONF_DISPLAYS])
         )
+        self._excluded: dict[str, str] = {
+            item["key"]: item["name"] for item in entry.data.get(CONF_EXCLUDED, [])
+        }
         # Connected displays waiting for the user to add them from the "Discovered" list.
         self.pending: dict[str, dict] = {}
         self._announced: set[str] = set()
@@ -66,7 +71,8 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
             wanted = {
                 key: display
                 for key, display in matched.items()
-                if key in self.displays or (adding and not is_ignored(self.hass, self.entry, key))
+                if key in self.displays
+                or (adding and key not in self._excluded and not is_ignored(self.hass, self.entry, key))
             }
 
             results: dict[str, dict] = {}
@@ -188,11 +194,34 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
             async_announce(self.hass, self.entry, key, make_record(self.pending[key])["name"])
         self._announced = set(self.pending)
 
-    async def async_add_display(self, key: str) -> bool:
+    async def async_ignore_excluded(self) -> None:
+        """Move the displays left out during setup to Home Assistant's ignored list."""
+        if CONF_EXCLUDED not in self.entry.data:
+            return
+        for key, name in self._excluded.items():
+            await async_ignore(self.hass, self.entry, key, name)
+        self._excluded = {}
+        data = {k: v for k, v in self.entry.data.items() if k != CONF_EXCLUDED}
+        self.hass.config_entries.async_update_entry(self.entry, data=data)
+
+    async def async_add_display(self, key: str, name: str, area_id: str | None) -> bool:
         """Add a display offered in the "Discovered" list."""
         if (display := self.pending.pop(key, None)) is None:
             return False
-        self.displays[key] = make_record(display, ["brightness"])
+        record = make_record(display, ["brightness"])
+        self.displays[key] = record
+        # Create the device first, so that its entity IDs follow the chosen name.
+        registry = dr.async_get(self.hass)
+        device = registry.async_get_or_create(
+            config_entry_id=self.entry.entry_id,
+            identifiers={(DOMAIN, key)},
+            name=record["name"],
+            manufacturer=record["manufacturer"],
+            model=record["model"],
+        )
+        registry.async_update_device(
+            device.id, name_by_user=name if name != record["name"] else None, area_id=area_id
+        )
         self._announced.discard(key)
         self._save()
         await self.async_request_refresh()

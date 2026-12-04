@@ -8,10 +8,18 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig, SelectSelectorMode
+from homeassistant.helpers.selector import (
+    AreaSelector,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 
 from .api import BetterDisplayClient, BetterDisplayError
 from .const import (
+    CONF_DISPLAYS,
+    CONF_EXCLUDED,
     CONF_NEW_DISPLAYS,
     CONF_TOKEN,
     DEFAULT_NEW_DISPLAYS,
@@ -20,7 +28,11 @@ from .const import (
     NEW_DISPLAYS_ADD,
     NEW_DISPLAYS_ASK,
 )
-from .discovery import flow_unique_id
+from .discovery import flow_unique_id, ignored_entry
+from .identity import make_record, match_displays
+
+CONF_AREA_ID = "area_id"
+CONF_IDENTIFY = "identify"
 
 STEP_USER_SCHEMA = vol.Schema(
     {
@@ -52,15 +64,50 @@ class BetterDisplayConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_discovery_confirm()
 
     async def async_step_discovery_confirm(self, user_input: dict[str, Any] | None = None) -> Any:
-        placeholders = {"name": self._discovery["name"]}
         if user_input is None:
-            self._set_confirm_only()
-            return self.async_show_form(step_id="discovery_confirm", description_placeholders=placeholders)
+            return self._show_discovery_form()
         # The display joins the existing BetterDisplay entry, so no entry is created here.
         coordinator = self.hass.data.get(DOMAIN, {}).get(self._discovery["entry_id"])
-        if coordinator is None or not await coordinator.async_add_display(self._discovery["key"]):
+        name = user_input.get(CONF_NAME, "").strip() or self._discovery["name"]
+        if user_input.get(CONF_IDENTIFY):
+            display = coordinator and coordinator.pending.get(self._discovery["key"])
+            if not display:
+                return self.async_abort(reason="not_connected")
+            errors = await self._identify(coordinator.client, display["tagID"])
+            return self._show_discovery_form(user_input, errors)
+        if coordinator is None or not await coordinator.async_add_display(
+            self._discovery["key"], name, user_input.get(CONF_AREA_ID)
+        ):
             return self.async_abort(reason="not_connected")
-        return self.async_abort(reason="display_added", description_placeholders=placeholders)
+        return self.async_abort(reason="display_added", description_placeholders={"name": name})
+
+    def _show_discovery_form(
+        self, typed: dict[str, Any] | None = None, errors: dict[str, str] | None = None
+    ) -> Any:
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_NAME, default=self._discovery["name"]): str,
+                vol.Optional(CONF_AREA_ID): AreaSelector(),
+                vol.Optional(CONF_IDENTIFY, default=False): bool,
+            }
+        )
+        if typed is not None:
+            # Keep the name and area, but untick identify so the next Submit adds.
+            schema = self.add_suggested_values_to_schema(schema, {**typed, CONF_IDENTIFY: False})
+        return self.async_show_form(
+            step_id="discovery_confirm",
+            data_schema=schema,
+            errors=errors,
+            description_placeholders={"name": self._discovery["name"]},
+        )
+
+    @staticmethod
+    async def _identify(client: BetterDisplayClient, tag_id: str) -> dict[str, str]:
+        try:
+            await client.identify(tag_id)
+        except BetterDisplayError:
+            return {"base": "identify_failed"}
+        return {}
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> Any:
         errors: dict[str, str] = {}
@@ -70,7 +117,7 @@ class BetterDisplayConfigFlow(ConfigFlow, domain=DOMAIN):
                 session, user_input[CONF_HOST], user_input[CONF_PORT], user_input.get(CONF_TOKEN)
             )
             try:
-                await client.list_displays()
+                displays = await client.list_displays()
             except BetterDisplayError:
                 errors["base"] = "cannot_connect"
             else:
@@ -79,11 +126,59 @@ class BetterDisplayConfigFlow(ConfigFlow, domain=DOMAIN):
                 # The name is only the entry's title, which Home Assistant lets you rename.
                 data = dict(user_input)
                 title = data.pop(CONF_NAME, "").strip() or "BetterDisplay"
-                return self.async_create_entry(title=title, data=data)
+                self._title, self._data, self._client = title, data, client
+                # Keyed as the coordinator will key them on its first poll.
+                self._found = match_displays({}, displays)
+                if not self._found:
+                    return self.async_create_entry(title=title, data=data)
+                return await self.async_step_displays()
 
         # Keep what was typed when the form is shown again after an error.
         schema = self.add_suggested_values_to_schema(STEP_USER_SCHEMA, user_input)
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+
+    async def async_step_displays(self, user_input: dict[str, Any] | None = None) -> Any:
+        """Choose which of the connected displays to add."""
+        names = {key: make_record(display)["name"] for key, display in self._found.items()}
+        labels = {
+            key: f"{name} (tag {self._found[key]['tagID']})"
+            if list(names.values()).count(name) > 1
+            else name
+            for key, name in names.items()
+        }
+        errors: dict[str, str] = {}
+        if user_input is not None and (key := user_input.get(CONF_IDENTIFY)):
+            errors = await self._identify(self._client, self._found[key]["tagID"])
+        if user_input is None or user_input.get(CONF_IDENTIFY):
+            options = [SelectOptionDict(value=key, label=label) for key, label in labels.items()]
+            schema = vol.Schema(
+                {
+                    vol.Optional(CONF_DISPLAYS): SelectSelector(
+                        SelectSelectorConfig(options=options, multiple=True, mode=SelectSelectorMode.LIST)
+                    ),
+                    vol.Optional(CONF_IDENTIFY): SelectSelector(
+                        SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN)
+                    ),
+                }
+            )
+            if user_input is None:
+                ticked = [key for key in names if ignored_entry(self.hass, f"display:{key}") is None]
+            else:
+                ticked = user_input.get(CONF_DISPLAYS, [])
+            return self.async_show_form(
+                step_id="displays",
+                data_schema=self.add_suggested_values_to_schema(schema, {CONF_DISPLAYS: ticked}),
+                errors=errors,
+            )
+        # With every box unticked the field may be left out altogether.
+        chosen = user_input.get(CONF_DISPLAYS, [])
+        for key in chosen:
+            # Ticking a display that was ignored before takes it off the ignored list.
+            if ignored := ignored_entry(self.hass, f"display:{key}"):
+                await self.hass.config_entries.async_remove(ignored.entry_id)
+        excluded = [{"key": key, "name": name} for key, name in names.items() if key not in chosen]
+        data = {**self._data, CONF_EXCLUDED: excluded} if excluded else self._data
+        return self.async_create_entry(title=self._title, data=data)
 
 
 class BetterDisplayOptionsFlow(OptionsFlow):

@@ -6,6 +6,7 @@ document on its own) -- BetterDisplay does not wrap them in an array.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 
@@ -34,6 +35,10 @@ def parse_input_values(capabilities: str) -> list[int]:
         if code == "60":
             return [int(v, 16) for v in values.split()]
     return []
+
+
+IDENTIFY_SECONDS = 2.0
+IDENTIFY_MIN_BRIGHTNESS = 0.1
 
 
 class BetterDisplayError(Exception):
@@ -160,6 +165,20 @@ class BetterDisplayClient:
     async def set_input_source(self, tag_id: str, source_id: str) -> None:
         # `changeInputSource` is an action: BetterDisplay answers `/set` with `Failed.`
         await self._set("perform", tagID=tag_id, changeInputSource=source_id)
+
+    async def identify(self, tag_id: str) -> None:
+        """Point out a display by dimming it to half for a moment.
+
+        BetterDisplay's own "Identify visually" flash isn't offered over HTTP.
+        """
+        original = await self.get_brightness(tag_id)
+        # Halving a display that is nearly dark wouldn't show, so brighten that one.
+        dipped = original / 2 if original >= IDENTIFY_MIN_BRIGHTNESS else 0.5
+        try:
+            await self.set_brightness(tag_id, dipped)
+            await asyncio.sleep(IDENTIFY_SECONDS)
+        finally:
+            await self.set_brightness(tag_id, original)
 
     async def list_ddc_inputs(self, tag_id: str) -> dict[str, str]:
         """Map of input name -> VCP 0x60 value, for the inputs the monitor itself advertises.
