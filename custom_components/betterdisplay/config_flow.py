@@ -5,7 +5,7 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
-from homeassistant.const import CONF_HOST, CONF_PORT
+from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig, SelectSelectorMode
@@ -24,6 +24,7 @@ from .discovery import flow_unique_id
 
 STEP_USER_SCHEMA = vol.Schema(
     {
+        vol.Optional(CONF_NAME): str,
         vol.Required(CONF_HOST): str,
         vol.Required(CONF_PORT, default=DEFAULT_PORT): int,
         vol.Optional(CONF_TOKEN): str,
@@ -75,9 +76,14 @@ class BetterDisplayConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 await self.async_set_unique_id(f"{user_input[CONF_HOST]}:{user_input[CONF_PORT]}")
                 self._abort_if_unique_id_configured()
-                return self.async_create_entry(title="BetterDisplay", data=user_input)
+                # The name is only the entry's title, which Home Assistant lets you rename.
+                data = dict(user_input)
+                title = data.pop(CONF_NAME, "").strip() or "BetterDisplay"
+                return self.async_create_entry(title=title, data=data)
 
-        return self.async_show_form(step_id="user", data_schema=STEP_USER_SCHEMA, errors=errors)
+        # Keep what was typed when the form is shown again after an error.
+        schema = self.add_suggested_values_to_schema(STEP_USER_SCHEMA, user_input)
+        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
 
 
 class BetterDisplayOptionsFlow(OptionsFlow):

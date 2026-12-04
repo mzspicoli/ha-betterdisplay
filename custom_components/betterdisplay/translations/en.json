@@ -5,6 +5,7 @@
         "title": "Connect to BetterDisplay",
         "description": "Enter the address of the Mac running BetterDisplay. Enable Settings > Application > Integration > \"Enable integrated HTTP server\" in BetterDisplay first.",
         "data": {
+          "name": "Computer name (optional)",
           "host": "Host",
           "port": "Port",
           "token": "Integration token (optional)"

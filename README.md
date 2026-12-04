@@ -57,7 +57,8 @@ is not required for anything this integration does. See
    **Integration**, then **Add**.
 3. Find "BetterDisplay" in HACS, **Download**, then restart Home Assistant.
 4. **Settings > Devices & services > Add integration > BetterDisplay**, and enter
-   the Mac's IP and port.
+   the Mac's IP and port. A computer name is optional; it labels this Mac's entry,
+   which helps if you add more than one.
 
 ### Manual
 
