@@ -16,10 +16,10 @@
       },
       "discovery_confirm": {
         "title": "New display",
-        "description": "{name} was connected. Identify dims it to half for a moment. To stop being asked about this display, close this dialog and choose Ignore on its card.",
-        "menu_options": {
-          "identify": "Identify",
-          "details": "Continue"
+        "description": "Name {name} and choose its area. To stop being asked about this display, close this dialog and choose Ignore on its card.",
+        "data": {
+          "name": "Name",
+          "area_id": "Area"
         }
       },
       "displays": {
@@ -28,30 +28,6 @@
         "data": {
           "displays": "Displays to add"
         }
-      },
-      "discovery_failed": {
-        "title": "New display",
-        "description": "BetterDisplay couldn't dim {name}. Check it's still connected, and check its brightness.",
-        "menu_options": {
-          "identify": "Identify",
-          "details": "Continue"
-        }
-      },
-      "details": {
-        "title": "Name {name}",
-        "description": "Choose a name and area for this display.",
-        "data": {
-          "name": "Name",
-          "area_id": "Area"
-        }
-      },
-      "choose": {
-        "title": "Identify displays",
-        "description": "Select Identify to dim a display to half for a moment and see which it is. Continue when you're ready."
-      },
-      "choose_failed": {
-        "title": "Identify displays",
-        "description": "BetterDisplay couldn't dim that display. Check it's still connected, and check its brightness. Try again or continue."
       }
     },
     "error": {

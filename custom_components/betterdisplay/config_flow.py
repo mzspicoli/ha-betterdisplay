@@ -62,30 +62,7 @@ class BetterDisplayConfigFlow(ConfigFlow, domain=DOMAIN):
         self.context["title_placeholders"] = {"name": discovery_info["name"]}
         return await self.async_step_discovery_confirm()
 
-    # The display's card opens on two buttons: Identify, or Continue to name it.
-    async def async_step_discovery_confirm(self, user_input: None = None) -> Any:
-        return self._discovery_menu("discovery_confirm")
-
-    async def async_step_discovery_failed(self, user_input: None = None) -> Any:
-        return self._discovery_menu("discovery_failed")
-
-    def _discovery_menu(self, step_id: str) -> Any:
-        return self.async_show_menu(
-            step_id=step_id,
-            menu_options=["identify", "details"],
-            description_placeholders={"name": self._discovery["name"]},
-        )
-
-    async def async_step_identify(self, user_input: None = None) -> Any:
-        coordinator = self.hass.data.get(DOMAIN, {}).get(self._discovery["entry_id"])
-        display = coordinator and coordinator.pending.get(self._discovery["key"])
-        if not display:
-            return self.async_abort(reason="not_connected")
-        if await self._identify(coordinator.client, display["tagID"]):
-            return await self.async_step_discovery_confirm()
-        return await self.async_step_discovery_failed()
-
-    async def async_step_details(self, user_input: dict[str, Any] | None = None) -> Any:
+    async def async_step_discovery_confirm(self, user_input: dict[str, Any] | None = None) -> Any:
         placeholders = {"name": self._discovery["name"]}
         if user_input is None:
             schema = vol.Schema(
@@ -95,7 +72,7 @@ class BetterDisplayConfigFlow(ConfigFlow, domain=DOMAIN):
                 }
             )
             return self.async_show_form(
-                step_id="details", data_schema=schema, description_placeholders=placeholders
+                step_id="discovery_confirm", data_schema=schema, description_placeholders=placeholders
             )
         # The display joins the existing BetterDisplay entry, so no entry is created here.
         coordinator = self.hass.data.get(DOMAIN, {}).get(self._discovery["entry_id"])
@@ -105,14 +82,6 @@ class BetterDisplayConfigFlow(ConfigFlow, domain=DOMAIN):
         ):
             return self.async_abort(reason="not_connected")
         return self.async_abort(reason="display_added", description_placeholders={"name": name})
-
-    @staticmethod
-    async def _identify(client: BetterDisplayClient, tag_id: str) -> bool:
-        try:
-            await client.identify(tag_id)
-        except BetterDisplayError:
-            return False
-        return True
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> Any:
         errors: dict[str, str] = {}
@@ -131,65 +100,26 @@ class BetterDisplayConfigFlow(ConfigFlow, domain=DOMAIN):
                 # The name is only the entry's title, which Home Assistant lets you rename.
                 data = dict(user_input)
                 title = data.pop(CONF_NAME, "").strip() or "BetterDisplay"
-                self._title, self._data, self._client = title, data, client
+                self._title, self._data = title, data
                 # Keyed as the coordinator will key them on its first poll.
                 self._found = match_displays({}, displays)
                 if not self._found:
                     return self.async_create_entry(title=title, data=data)
-                return await self.async_step_choose()
+                return await self.async_step_displays()
 
         # Keep what was typed when the form is shown again after an error.
         schema = self.add_suggested_values_to_schema(STEP_USER_SCHEMA, user_input)
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
 
-    # An "Identify" button for each connected display, then Continue to the tick list.
-    async def async_step_choose(self, user_input: None = None) -> Any:
-        return self._choose_menu("choose")
-
-    async def async_step_choose_failed(self, user_input: None = None) -> Any:
-        return self._choose_menu("choose_failed")
-
-    def _choose_menu(self, step_id: str) -> Any:
-        options = {
-            f"identify_{index}": f"Identify {label}"
-            for index, label in enumerate(self._labels().values())
-        }
-        return self.async_show_menu(step_id=step_id, menu_options={**options, "displays": "Continue"})
-
-    def __getattr__(self, attribute: str) -> Any:
-        """Provide the `async_step_identify_<n>` step behind each display's button."""
-        prefix, _, index = attribute.rpartition("_")
-        if prefix != "async_step_identify" or not index.isdigit():
-            raise AttributeError(attribute)
-
-        async def identify(user_input: None = None) -> Any:
-            display = list(self._found.values())[int(index)]
-            if await self._identify(self._client, display["tagID"]):
-                return await self.async_step_choose()
-            return await self.async_step_choose_failed()
-
-        return identify
-
-    def _names(self) -> dict[str, str]:
-        return {key: make_record(display)["name"] for key, display in self._found.items()}
-
-    def _labels(self) -> dict[str, str]:
-        """Display names, told apart by tag where two are the same."""
-        names = self._names()
-        return {
-            key: f"{name} (tag {self._found[key]['tagID']})"
-            if list(names.values()).count(name) > 1
-            else name
-            for key, name in names.items()
-        }
-
     async def async_step_displays(self, user_input: dict[str, Any] | None = None) -> Any:
         """Choose which of the connected displays to add."""
-        names = self._names()
+        names = {key: make_record(display)["name"] for key, display in self._found.items()}
         if user_input is None:
-            options = [
-                SelectOptionDict(value=key, label=label) for key, label in self._labels().items()
-            ]
+            options = []
+            for key, name in names.items():
+                if list(names.values()).count(name) > 1:
+                    name = f"{name} (tag {self._found[key]['tagID']})"
+                options.append(SelectOptionDict(value=key, label=name))
             schema = vol.Schema(
                 {
                     vol.Optional(CONF_DISPLAYS): SelectSelector(

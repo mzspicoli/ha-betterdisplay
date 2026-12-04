@@ -44,8 +44,7 @@ is not required for anything this integration does. See
   can add it (giving it a name and area) or press **Ignore**; the card disappears
   if you unplug it first. To have new displays added automatically instead, open
   the integration's **Configure** dialog and choose **Add it automatically**. That
-  choice is kept until you change it. Both adding dialogs have an **Identify**
-  button that dims a display to half for a moment.
+  choice is kept until you change it.
 - To delete a display you no longer use, unplug it, then delete its device.
 - Turning a display off uses BetterDisplay's `hardwareBacklight` command, which
   needs a display with DDC (or smart protocol) backlight support. Displays
