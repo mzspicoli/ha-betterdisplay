@@ -32,8 +32,9 @@ class BetterDisplayVolumeNumber(BetterDisplayEntity, NumberEntity):
         super().__init__(coordinator, tag_id, "volume")
 
     @property
-    def native_value(self) -> float:
-        return round(self._display["volume"] * 100)
+    def native_value(self) -> float | None:
+        volume = self._display["volume"]
+        return None if volume is None else round(volume * 100)
 
     async def async_set_native_value(self, value: float) -> None:
         await self.coordinator.client.set_volume(self._tag_id, value / 100)

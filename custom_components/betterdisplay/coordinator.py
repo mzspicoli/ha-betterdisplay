@@ -25,6 +25,8 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
         # The input source list is static per display, so it's fetched once and kept here
         # rather than re-read on every poll.
         self.input_sources: dict[str, dict[str, str]] = {}
+        # Displays whose inputs came from their DDC capabilities, switched with raw DDC.
+        self.ddc_input_displays: set[str] = set()
         # Displays that report a hardwareBacklight value but ignore writes to it.
         self.backlight_unsupported: set[str] = set()
 
@@ -35,13 +37,23 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
             for display in displays:
                 tag_id = display["tagID"]
                 if tag_id not in self.input_sources:
-                    self.input_sources[tag_id] = await self.client.list_input_sources(tag_id)
+                    # Prefer what the monitor advertises; BetterDisplay's own list is a
+                    # generic catalogue and some monitors reject changeInputSource.
+                    sources = await self.client.list_ddc_inputs(tag_id)
+                    if sources:
+                        self.ddc_input_displays.add(tag_id)
+                    else:
+                        sources = await self.client.list_input_sources(tag_id)
+                    self.input_sources[tag_id] = sources
                 result[tag_id] = {
                     **display,
                     "brightness": await self.client.get_brightness(tag_id),
                     "backlight": await self.client.get_backlight(tag_id),
                     "volume": await self.client.get_volume(tag_id),
                     "mute": await self.client.get_mute(tag_id),
+                    "input": await self.client.get_ddc_input(tag_id)
+                    if tag_id in self.ddc_input_displays
+                    else None,
                 }
             return result
         except BetterDisplayError as err:
