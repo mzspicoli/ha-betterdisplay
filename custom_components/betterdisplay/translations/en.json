@@ -9,6 +9,9 @@
           "host": "Host",
           "port": "Port",
           "token": "Integration token (optional)"
+        },
+        "data_description": {
+          "name": "Useful if you have more than 1 computer with BetterDisplay"
         }
       },
       "discovery_confirm": {
