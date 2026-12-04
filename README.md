@@ -23,10 +23,13 @@ The server binds to all interfaces, so Home Assistant reaches it over the LAN
 with no extra tunnel or broker. macOS may ask to allow incoming connections the
 first time -- accept it.
 
-Note that the HTTP interface itself, DDC brightness, DDC volume, DDC power and
-DDC input switching are all **free** features of BetterDisplay -- a Pro license
-is not required for anything this integration does. See
-[List of free and Pro features](https://github.com/waydabber/BetterDisplay/wiki/List-of-free-and-Pro-features).
+### BetterDisplay licence
+
+The HTTP integration, DDC brightness, volume and input switching are free
+features of BetterDisplay, but
+[operations that change Pro features still need Pro](https://betterdisplay.pro/guide/licensing/free-and-pro-features/).
+Here that means the **Connected** switch. BetterDisplay's licence also requires
+business users to buy Pro after the 14-day trial.
 
 ### On the Home Assistant side
 

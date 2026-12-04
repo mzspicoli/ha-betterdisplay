@@ -175,6 +175,11 @@ class BetterDisplayClient:
         # Needs BetterDisplay Pro and a display whose connection it can manage.
         await self._set(tagID=tag_id, connected="on" if value else "off")
 
+    async def get_pro_available(self) -> bool | None:
+        """Whether BetterDisplay's Pro features are usable, or None if it won't say."""
+        raw = await self._get_optional_text(proAvailable=None)
+        return {"on": True, "off": False}.get(raw)
+
     async def list_ddc_inputs(self, tag_id: str) -> dict[str, str]:
         """Map of input name -> VCP 0x60 value, for the inputs the monitor itself advertises.
 

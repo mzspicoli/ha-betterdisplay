@@ -243,6 +243,12 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
         async with self._connection_lock:
             tag_id = self.data[key]["tagID"]
             try:
+                # Reconnecting is always attempted, e.g. after a trial ends mid-disconnect.
+                if not value and await self.client.get_pro_available() is False:
+                    raise HomeAssistantError(
+                        "Disconnecting a display needs BetterDisplay Pro, "
+                        "which isn't active on this Mac."
+                    )
                 if not value and not await self._another_connected(tag_id):
                     raise HomeAssistantError(
                         "This is the only connected display, so it has been left connected."

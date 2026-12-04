@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect to BetterDisplay",
-        "description": "Enter the address of the Mac running BetterDisplay. Enable Settings > Application > Integration > \"Enable integrated HTTP server\" in BetterDisplay first.",
+        "description": "Enter the address of the Mac running BetterDisplay. Enable Settings > Application > Integration > \"Enable integrated HTTP server\" in BetterDisplay first. The HTTP server works without BetterDisplay Pro, but the Connected switch needs Pro, and BetterDisplay's licence requires business users to buy Pro after the trial.",
         "data": {
           "name": "Computer name (optional)",
           "host": "Host",
