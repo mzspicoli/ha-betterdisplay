@@ -95,7 +95,11 @@ class BetterDisplayConfigFlow(ConfigFlow, domain=DOMAIN):
             except BetterDisplayError:
                 errors["base"] = "cannot_connect"
             else:
-                await self.async_set_unique_id(f"{user_input[CONF_HOST]}:{user_input[CONF_PORT]}")
+                # A setup left half finished mustn't block starting over. Whichever
+                # finishes first wins, and Home Assistant drops the others.
+                await self.async_set_unique_id(
+                    f"{user_input[CONF_HOST]}:{user_input[CONF_PORT]}", raise_on_progress=False
+                )
                 self._abort_if_unique_id_configured()
                 # The name is only the entry's title, which Home Assistant lets you rename.
                 data = dict(user_input)
