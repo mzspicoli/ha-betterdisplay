@@ -23,10 +23,15 @@ The server binds to all interfaces, so Home Assistant reaches it over the LAN
 with no extra tunnel or broker. macOS may ask to allow incoming connections the
 first time -- accept it.
 
-Note that the HTTP interface itself, DDC brightness, DDC volume, DDC power and
-DDC input switching are all **free** features of BetterDisplay -- a Pro license
-is not required for anything this integration does. See
-[List of free and Pro features](https://github.com/waydabber/BetterDisplay/wiki/List-of-free-and-Pro-features).
+### BetterDisplay licence
+
+The HTTP integration, DDC brightness, volume and input switching are free
+features of BetterDisplay, but
+[operations that change Pro features still need Pro](https://betterdisplay.pro/guide/licensing/free-and-pro-features/).
+Here that means the **Connected** switch: without Pro, BetterDisplay answers
+`Failed.`, so the switch isn't created, or shows as unavailable if it already
+exists. Reconnect displays before Pro lapses. BetterDisplay's licence also
+requires business users to buy Pro after the 14-day trial.
 
 ### On the Home Assistant side
 
@@ -34,6 +39,22 @@ is not required for anything this integration does. See
 - Which entities appear depends on what the display reports over DDC. Volume and
   mute entities are only created for displays with hardware volume control, and
   the input source picker only for displays that expose an input source list.
+  Displays without DDC, such as a MacBook's built-in screen, get a brightness
+  light only.
+- Displays plugged in or unplugged after setup are picked up within about 10
+  seconds. An unplugged display's entities show as unavailable.
+- During setup you choose which of the connected displays to add; the ones you
+  untick are listed as ignored. Home Assistant then asks for each display's name
+  and area. After that, each new display appears under **Discovered**, where you
+  can add it (giving it a name and area) or press **Ignore**; the card disappears
+  if you unplug it first. To have new displays added automatically instead, open
+  the integration's **Configure** dialog and choose **Add it automatically**. That
+  choice is kept until you change it.
+- Each display that BetterDisplay can disconnect gets a **Connected** switch.
+  Turning it off disconnects the display from macOS as if it were unplugged (this
+  needs BetterDisplay Pro); its other entities show as unavailable until it is
+  turned back on. The last connected display can't be turned off.
+- To delete a display you no longer use, unplug it, then delete its device.
 - Turning a display off uses BetterDisplay's `hardwareBacklight` command, which
   needs a display with DDC (or smart protocol) backlight support. Displays
   without it fall back to dimming to 0%.
@@ -47,7 +68,8 @@ is not required for anything this integration does. See
    **Integration**, then **Add**.
 3. Find "BetterDisplay" in HACS, **Download**, then restart Home Assistant.
 4. **Settings > Devices & services > Add integration > BetterDisplay**, and enter
-   the Mac's IP and port.
+   the Mac's IP and port. A computer name is optional; it labels this Mac's entry,
+   which helps if you add more than one.
 
 ### Manual
 
@@ -70,19 +92,25 @@ plain HTTP -- no MQTT broker needed at all.
 
 ## What it does
 
-One device per display, with up to four entities:
+One device per display, with up to five entities:
 
 | Entity | BetterDisplay parameter | Notes |
 | --- | --- | --- |
 | `light.<display>` | `brightness`, `hardwareBacklight` | Brightness-only color mode. |
 | `number.<display>_volume` | `volume` | 0-100%, only for displays with DDC volume. |
 | `switch.<display>_mute` | `mute` | Only for displays with DDC volume. |
-| `select.<display>_input_source` | `inputSourceList`, `changeInputSource` | Write-only, see below. |
+| `switch.<display>_connected` | `connected` | Software disconnect. Needs BetterDisplay Pro. |
+| `select.<display>_input_source` | DDC `inputSelect`, or `changeInputSource` | See below. |
 
 - Config flow: host, port (default 55777), optional integration token.
 - `DataUpdateCoordinator` polls `GET /get?identifiers` (display list) plus
   `brightness`, `hardwareBacklight`, `volume` and `mute` per display every 10s.
-  The input source list is static, so it is read once per display.
+  The input source list is read each time a display connects (retried for up to a
+  minute while DDC is not answering yet).
+- A display is recognised by its macOS `UUID` and BetterDisplay `tagID`, so it keeps
+  its entities after a replug, and normally after a BetterDisplay settings reset.
+  Entities created by earlier versions are moved over automatically the next time
+  their display is connected; their entity IDs and history are kept.
 - `light.turn_off` calls `GET /set?tagID=<id>&hardwareBacklight=off`, which cuts
   the panel's backlight over DDC so the monitor actually powers down. Setting
   brightness to 0 instead only renders a black screen on a still-lit display.
@@ -93,12 +121,13 @@ One device per display, with up to four entities:
 
 > [!WARNING]
 > Switching the input source points the monitor at another device, so the Mac's
-> picture disappears until something switches it back. DDC input source is
-> write-only in practice (reading VCP `0x60` back fails on most Apple Silicon
-> connections), so the `select` entity reports the last value *it* sent and stays
-> `unknown` until then -- it cannot detect input changes made with the monitor's
-> own buttons. The option list comes straight from BetterDisplay and covers every
-> input DDC can address, not just the ports your monitor physically has.
+> picture disappears until something switches it back.
+
+The input list comes from the monitor's DDC capabilities string, and switching
+writes VCP `0x60` directly. The current input is read back where the connection
+allows it; otherwise the `select` entity shows the last value it sent. Displays
+without a readable capabilities string use BetterDisplay's `inputSourceList` and
+`changeInputSource`, whose list is a generic catalogue of inputs.
 
 ## Bugs found and fixed during testing against real hardware
 
@@ -158,5 +187,5 @@ Against the user's real Mac (BetterDisplay installed, one physical monitor,
 ## Files
 
 `custom_components/betterdisplay/`: `__init__.py`, `api.py`, `config_flow.py`,
-`const.py`, `coordinator.py`, `entity.py`, `light.py`, `number.py`, `select.py`,
-`switch.py`, `manifest.json`, `strings.json`, `translations/`, `brand/`.
+`const.py`, `coordinator.py`, `discovery.py`, `entity.py`, `identity.py`,
+`light.py`, `migration.py`, `number.py`, `select.py`, `switch.py`, `manifest.json`, `strings.json`, `translations/`, `brand/`.
