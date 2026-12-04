@@ -17,6 +17,10 @@ class BetterDisplayError(Exception):
     """Raised when the BetterDisplay HTTP API returns an error or is unreachable."""
 
 
+class BetterDisplayUnsupportedError(BetterDisplayError):
+    """Raised when a display doesn't offer the requested value (HTTP 404, `Failed.`)."""
+
+
 class BetterDisplayClient:
     def __init__(self, session: ClientSession, host: str, port: int, token: str | None = None) -> None:
         self._session = session
@@ -35,6 +39,8 @@ class BetterDisplayClient:
         try:
             async with self._session.get(f"{self._base}/get", params=self._params(**params), timeout=TIMEOUT) as resp:
                 text = await resp.text()
+                if resp.status == 404:
+                    raise BetterDisplayUnsupportedError(text.strip() or "HTTP 404")
                 if resp.status != 200:
                     raise BetterDisplayError(text.strip() or f"HTTP {resp.status}")
                 return text.strip()
@@ -42,6 +48,17 @@ class BetterDisplayClient:
             raise
         except Exception as err:
             raise BetterDisplayError(str(err)) from err
+
+    async def _get_optional_text(self, **params) -> str | None:
+        """Like `_get_text`, but None for a value the display doesn't offer.
+
+        Not every display has every feature -- a MacBook's built-in panel has no DDC,
+        for instance. Other failures (bad token, app unreachable) still raise.
+        """
+        try:
+            return await self._get_text(**params)
+        except BetterDisplayUnsupportedError:
+            return None
 
     async def list_displays(self) -> list[dict]:
         raw = await self._get_text(identifiers=None)
@@ -70,7 +87,7 @@ class BetterDisplayClient:
 
     async def get_backlight(self, tag_id: str) -> bool | None:
         """Hardware backlight state, or None if the display has no DDC/smart backlight control."""
-        raw = await self._get_text(tagID=tag_id, hardwareBacklight=None)
+        raw = await self._get_optional_text(tagID=tag_id, hardwareBacklight=None)
         if raw not in ("on", "off"):
             return None
         return raw == "on"
@@ -80,7 +97,9 @@ class BetterDisplayClient:
 
     async def get_volume(self, tag_id: str) -> float | None:
         """DDC volume 0-1, or None if the display has no hardware volume control."""
-        raw = await self._get_text(tagID=tag_id, volume=None)
+        raw = await self._get_optional_text(tagID=tag_id, volume=None)
+        if raw is None:
+            return None
         try:
             return float(raw)
         except ValueError:
@@ -90,7 +109,7 @@ class BetterDisplayClient:
         await self._set(tagID=tag_id, volume=max(0.0, min(1.0, value)))
 
     async def get_mute(self, tag_id: str) -> bool | None:
-        raw = await self._get_text(tagID=tag_id, mute=None)
+        raw = await self._get_optional_text(tagID=tag_id, mute=None)
         if raw not in ("on", "off"):
             return None
         return raw == "on"
@@ -103,7 +122,7 @@ class BetterDisplayClient:
 
         `inputSourceList` returns lines like `3 - HDMI 1 [DDCController]`.
         """
-        raw = await self._get_text(tagID=tag_id, inputSourceList=None)
+        raw = await self._get_optional_text(tagID=tag_id, inputSourceList=None) or ""
         sources: dict[str, str] = {}
         for line in raw.splitlines():
             source_id, _, rest = line.partition(" - ")

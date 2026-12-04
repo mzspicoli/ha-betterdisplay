@@ -34,6 +34,8 @@ is not required for anything this integration does. See
 - Which entities appear depends on what the display reports over DDC. Volume and
   mute entities are only created for displays with hardware volume control, and
   the input source picker only for displays that expose an input source list.
+  Displays without DDC, such as a MacBook's built-in screen, get a brightness
+  light only.
 - Turning a display off uses BetterDisplay's `hardwareBacklight` command, which
   needs a display with DDC (or smart protocol) backlight support. Displays
   without it fall back to dimming to 0%.
