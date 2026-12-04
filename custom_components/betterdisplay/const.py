@@ -4,6 +4,9 @@ DOMAIN = "betterdisplay"
 DEFAULT_PORT = 55777
 CONF_TOKEN = "token"
 UPDATE_INTERVAL_SECONDS = 10
+# A reconnected display takes a few seconds to answer, so it's checked often until it does.
+RECONNECT_CHECK_SECONDS = 1
+RECONNECT_CHECKS = 15
 # Input list probes per connection before concluding a display has no DDC capabilities.
 INPUT_PROBE_ATTEMPTS = 6
 

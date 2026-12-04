@@ -21,6 +21,8 @@ from .const import (
     DOMAIN,
     INPUT_PROBE_ATTEMPTS,
     NEW_DISPLAYS_ADD,
+    RECONNECT_CHECK_SECONDS,
+    RECONNECT_CHECKS,
     UPDATE_INTERVAL_SECONDS,
 )
 from .discovery import async_announce, async_ignore, async_withdraw, is_ignored
@@ -64,6 +66,8 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
         self._failing: set[str] = set()
         # Stops two switches turned off together from taking the last two screens.
         self._connection_lock = asyncio.Lock()
+        # Displays just reconnected from here, each with a token for its latest reconnect.
+        self._reconnecting: dict[str, object] = {}
 
     async def _async_update_data(self) -> dict[str, dict]:
         try:
@@ -163,6 +167,9 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
         sources = await self.client.list_ddc_inputs(tag_id)
         if sources:
             self.ddc_input_displays.add(key)
+        elif key in self._reconnecting:
+            # DDC may not be answering yet, so don't settle for the generic list.
+            return
         else:
             sources = self.input_sources.get(key) or await self.client.list_input_sources(tag_id)
         self.input_sources[key] = sources
@@ -258,7 +265,37 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
                 raise HomeAssistantError(
                     f"BetterDisplay couldn't change the connection (it needs Pro): {err}"
                 ) from err
+        if value:
+            token = self._reconnecting[key] = object()
+            self.entry.async_create_background_task(
+                self.hass, self._async_await_return(key, token), f"{DOMAIN}_reconnect_{key}"
+            )
+        else:
+            self._reconnecting.pop(key, None)
         await self.async_request_refresh()
+
+    async def _async_await_return(self, key: str, token: object) -> None:
+        """Check often until a reconnected display answers, instead of waiting for polls."""
+        for _ in range(RECONNECT_CHECKS):
+            await asyncio.sleep(RECONNECT_CHECK_SECONDS)
+            if self._reconnecting.get(key) is not token:
+                return
+            await self.async_refresh()
+            if self._is_back(key):
+                break
+        if self._reconnecting.get(key) is token:
+            del self._reconnecting[key]
+            if not self._is_back(key):
+                # One last look, now accepting whatever inputs can be found.
+                await self.async_refresh()
+
+    def _is_back(self, key: str) -> bool:
+        display = self.data.get(key) if self.last_update_success else None
+        if display is None or display["connected"] is False:
+            return False
+        if "input_source" not in self.displays[key]["features"]:
+            return True
+        return key in self.ddc_input_displays and display["input"] is not None
 
     async def _another_connected(self, tag_id: str) -> bool:
         # Asked afresh, and of every display, including ones not added to Home Assistant.
