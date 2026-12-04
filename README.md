@@ -28,8 +28,10 @@ first time -- accept it.
 The HTTP integration, DDC brightness, volume and input switching are free
 features of BetterDisplay, but
 [operations that change Pro features still need Pro](https://betterdisplay.pro/guide/licensing/free-and-pro-features/).
-Here that means the **Connected** switch. BetterDisplay's licence also requires
-business users to buy Pro after the 14-day trial.
+Here that means the **Connected** switch: without Pro, BetterDisplay answers
+`Failed.`, so the switch isn't created, or shows as unavailable if it already
+exists. Reconnect displays before Pro lapses. BetterDisplay's licence also
+requires business users to buy Pro after the 14-day trial.
 
 ### On the Home Assistant side
 
