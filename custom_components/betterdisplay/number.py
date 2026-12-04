@@ -9,16 +9,12 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator import BetterDisplayCoordinator
-from .entity import BetterDisplayEntity
+from .entity import BetterDisplayEntity, async_add_display_entities
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     coordinator: BetterDisplayCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(
-        BetterDisplayVolumeNumber(coordinator, tag_id)
-        for tag_id, display in coordinator.data.items()
-        if display["volume"] is not None
-    )
+    async_add_display_entities(entry, coordinator, async_add_entities, "volume", BetterDisplayVolumeNumber)
 
 
 class BetterDisplayVolumeNumber(BetterDisplayEntity, NumberEntity):
@@ -28,8 +24,8 @@ class BetterDisplayVolumeNumber(BetterDisplayEntity, NumberEntity):
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_mode = NumberMode.SLIDER
 
-    def __init__(self, coordinator: BetterDisplayCoordinator, tag_id: str) -> None:
-        super().__init__(coordinator, tag_id, "volume")
+    def __init__(self, coordinator: BetterDisplayCoordinator, key: str) -> None:
+        super().__init__(coordinator, key, "volume")
 
     @property
     def native_value(self) -> float | None:

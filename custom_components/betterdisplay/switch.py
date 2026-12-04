@@ -10,21 +10,17 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator import BetterDisplayCoordinator
-from .entity import BetterDisplayEntity
+from .entity import BetterDisplayEntity, async_add_display_entities
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     coordinator: BetterDisplayCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(
-        BetterDisplayMuteSwitch(coordinator, tag_id)
-        for tag_id, display in coordinator.data.items()
-        if display["mute"] is not None
-    )
+    async_add_display_entities(entry, coordinator, async_add_entities, "mute", BetterDisplayMuteSwitch)
 
 
 class BetterDisplayMuteSwitch(BetterDisplayEntity, SwitchEntity):
-    def __init__(self, coordinator: BetterDisplayCoordinator, tag_id: str) -> None:
-        super().__init__(coordinator, tag_id, "mute")
+    def __init__(self, coordinator: BetterDisplayCoordinator, key: str) -> None:
+        super().__init__(coordinator, key, "mute")
 
     @property
     def is_on(self) -> bool:

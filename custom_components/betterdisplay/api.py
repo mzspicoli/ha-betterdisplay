@@ -103,7 +103,10 @@ class BetterDisplayClient:
 
     async def get_brightness(self, tag_id: str) -> float:
         raw = await self._get_text(tagID=tag_id, brightness=None)
-        return float(raw)
+        try:
+            return float(raw)
+        except ValueError as err:
+            raise BetterDisplayError(f"unexpected brightness value: {raw!r}") from err
 
     async def set_brightness(self, tag_id: str, value: float) -> None:
         await self._set(tagID=tag_id, brightness=max(0.0, min(1.0, value)))

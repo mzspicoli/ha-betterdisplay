@@ -3,21 +3,17 @@ from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator import BetterDisplayCoordinator
-from .entity import BetterDisplayEntity
+from .entity import BetterDisplayEntity, async_add_display_entities
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     coordinator: BetterDisplayCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(
-        BetterDisplayInputSourceSelect(coordinator, tag_id)
-        for tag_id in coordinator.data
-        if coordinator.input_sources.get(tag_id)
-    )
+    async_add_display_entities(entry, coordinator, async_add_entities, "input_source", BetterDisplayInputSourceSelect)
 
 
 class BetterDisplayInputSourceSelect(BetterDisplayEntity, SelectEntity):
@@ -28,17 +24,32 @@ class BetterDisplayInputSourceSelect(BetterDisplayEntity, SelectEntity):
     switches the input.
     """
 
-    def __init__(self, coordinator: BetterDisplayCoordinator, tag_id: str) -> None:
-        super().__init__(coordinator, tag_id, "input_source")
+    def __init__(self, coordinator: BetterDisplayCoordinator, key: str) -> None:
+        super().__init__(coordinator, key, "input_source")
         self._last_sent: str | None = None
+        self._last_options: list[str] = []
 
     @property
     def _sources(self) -> dict[str, str]:
-        return self.coordinator.input_sources[self._tag_id]
+        return self.coordinator.input_sources.get(self._key, {})
+
+    @property
+    def available(self) -> bool:
+        return super().available and bool(self._sources)
 
     @property
     def options(self) -> list[str]:
-        return list(self._sources)
+        # Home Assistant reads this even while the entity is unavailable.
+        if self._sources:
+            self._last_options = list(self._sources)
+        return self._last_options
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        # The input may have been changed while the display was away.
+        if not self.available:
+            self._last_sent = None
+        super()._handle_coordinator_update()
 
     @property
     def current_option(self) -> str | None:
@@ -49,7 +60,7 @@ class BetterDisplayInputSourceSelect(BetterDisplayEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         client = self.coordinator.client
-        if self._tag_id in self.coordinator.ddc_input_displays:
+        if self._key in self.coordinator.ddc_input_displays:
             await client.set_ddc_input(self._tag_id, self._sources[option])
         else:
             await client.set_input_source(self._tag_id, self._sources[option])

@@ -1,60 +1,173 @@
 """DataUpdateCoordinator for BetterDisplay."""
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import timedelta
 import logging
 
-from homeassistant.core import HomeAssistant
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import BetterDisplayClient, BetterDisplayError
-from .const import DOMAIN, UPDATE_INTERVAL_SECONDS
+from .const import CONF_DISPLAYS, DOMAIN, INPUT_PROBE_ATTEMPTS, UPDATE_INTERVAL_SECONDS
+from .identity import make_record, match_displays, new_key, uuid_of
+from .migration import async_rekey, legacy_records
 
 _LOGGER = logging.getLogger(__name__)
 
 
 class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
-    def __init__(self, hass: HomeAssistant, client: BetterDisplayClient) -> None:
+    """Polls the connected displays. `data` holds only those that answered, by key."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, client: BetterDisplayClient) -> None:
         super().__init__(
             hass,
             _LOGGER,
             name=DOMAIN,
             update_interval=timedelta(seconds=UPDATE_INTERVAL_SECONDS),
         )
+        self.entry = entry
         self.client = client
-        # The input source list is static per display, so it's fetched once and kept here
-        # rather than re-read on every poll.
+        # Displays that have been added to Home Assistant, connected or not.
+        self.displays: dict[str, dict] = (
+            deepcopy(entry.data[CONF_DISPLAYS])
+            if CONF_DISPLAYS in entry.data
+            else legacy_records(hass, entry)
+        )
+        # What follows describes one connection of a display, and is dropped when it ends.
+        self._connections: dict[str, tuple] = {}
         self.input_sources: dict[str, dict[str, str]] = {}
         # Displays whose inputs came from their DDC capabilities, switched with raw DDC.
         self.ddc_input_displays: set[str] = set()
         # Displays that report a hardwareBacklight value but ignore writes to it.
         self.backlight_unsupported: set[str] = set()
+        self._input_probes: dict[str, int] = {}
+        self._failing: set[str] = set()
 
     async def _async_update_data(self) -> dict[str, dict]:
         try:
-            displays = await self.client.list_displays()
-            result = {}
-            for display in displays:
-                tag_id = display["tagID"]
-                if tag_id not in self.input_sources:
-                    # Prefer what the monitor advertises; BetterDisplay's own list is a
-                    # generic catalogue and some monitors reject changeInputSource.
-                    sources = await self.client.list_ddc_inputs(tag_id)
-                    if sources:
-                        self.ddc_input_displays.add(tag_id)
-                    else:
-                        sources = await self.client.list_input_sources(tag_id)
-                    self.input_sources[tag_id] = sources
-                result[tag_id] = {
-                    **display,
-                    "brightness": await self.client.get_brightness(tag_id),
-                    "backlight": await self.client.get_backlight(tag_id),
-                    "volume": await self.client.get_volume(tag_id),
-                    "mute": await self.client.get_mute(tag_id),
-                    "input": await self.client.get_ddc_input(tag_id)
-                    if tag_id in self.ddc_input_displays
-                    else None,
-                }
-            return result
+            matched = match_displays(self.displays, await self.client.list_displays())
+
+            results: dict[str, dict] = {}
+            errors: dict[str, BetterDisplayError] = {}
+            for key, display in matched.items():
+                self._track_connection(key, display)
+                try:
+                    results[key] = await self._read_display(key, display)
+                except BetterDisplayError as err:
+                    errors[key] = err
+
+            # A display unplugged mid-poll fails some reads and answers "not available"
+            # to others, so ask again which ones are still there before trusting any.
+            present = {display["tagID"] for display in await self.client.list_displays()}
         except BetterDisplayError as err:
             raise UpdateFailed(str(err)) from err
+
+        matched = {k: d for k, d in matched.items() if d["tagID"] in present}
+        results = {k: d for k, d in results.items() if k in matched}
+        errors = {k: e for k, e in errors.items() if k in matched}
+        for key in set(self._connections) - set(matched):
+            self._forget_connection(key)
+        if errors and not results:
+            raise UpdateFailed(str(next(iter(errors.values()))))
+        for key, err in errors.items():
+            if key not in self._failing:
+                _LOGGER.warning("Could not read display %s: %s", matched[key].get("name", key), err)
+        self._failing = set(errors)
+
+        results = self._remember(results)
+        self._save()
+        return results
+
+    def _track_connection(self, key: str, display: dict) -> None:
+        # Also catches a move to another port that no poll saw as a disconnect.
+        connection = (display["tagID"], display.get("registryLocation"))
+        if self._connections.get(key) != connection:
+            self._forget_connection(key)
+        self._connections[key] = connection
+
+    def _forget_connection(self, key: str) -> None:
+        self._connections.pop(key, None)
+        self.input_sources.pop(key, None)
+        self._input_probes.pop(key, None)
+        self.ddc_input_displays.discard(key)
+        self.backlight_unsupported.discard(key)
+
+    async def _read_display(self, key: str, display: dict) -> dict:
+        tag_id = display["tagID"]
+        await self._probe_inputs(key, tag_id)
+        return {
+            **display,
+            "brightness": await self.client.get_brightness(tag_id),
+            "backlight": await self.client.get_backlight(tag_id),
+            "volume": await self.client.get_volume(tag_id),
+            "mute": await self.client.get_mute(tag_id),
+            "input": await self.client.get_ddc_input(tag_id)
+            if key in self.ddc_input_displays
+            else None,
+        }
+
+    async def _probe_inputs(self, key: str, tag_id: str) -> None:
+        """Find a display's inputs, which don't change while it stays connected.
+
+        DDC can take a while to answer after a display is plugged in, so a missing
+        capabilities string is asked for a few more times before giving up.
+        """
+        attempts = self._input_probes.get(key, 0)
+        if key in self.ddc_input_displays or attempts >= INPUT_PROBE_ATTEMPTS:
+            return
+        # Prefer what the monitor advertises; BetterDisplay's own list is a
+        # generic catalogue and some monitors reject changeInputSource.
+        sources = await self.client.list_ddc_inputs(tag_id)
+        if sources:
+            self.ddc_input_displays.add(key)
+        else:
+            sources = self.input_sources.get(key) or await self.client.list_input_sources(tag_id)
+        self.input_sources[key] = sources
+        self._input_probes[key] = attempts + 1
+
+    def _remember(self, results: dict[str, dict]) -> dict[str, dict]:
+        """Update the records of the displays just read, returning them by final key."""
+        remembered = {}
+        for key, display in results.items():
+            old = self.displays.get(key)
+            if old and old.get("legacy") and (uuid := uuid_of(display)):
+                target = new_key(display, set(self.displays) - {key})
+                _LOGGER.info("Identifying display %s by UUID %s from now on", key, uuid)
+                async_rekey(self.hass, self.entry, key, target)
+                del self.displays[key]
+                self._move_connection(key, target)
+                key = target
+            features = {"brightness", *(old["features"] if old else ())}
+            features.update(f for f in ("volume", "mute") if display[f] is not None)
+            if self.input_sources.get(key):
+                features.add("input_source")
+            self.displays[key] = make_record(display, sorted(features))
+            remembered[key] = display
+        return remembered
+
+    def _move_connection(self, old: str, new: str) -> None:
+        for cache in (self._connections, self.input_sources, self._input_probes):
+            if old in cache:
+                cache[new] = cache.pop(old)
+        for flags in (self.ddc_input_displays, self.backlight_unsupported):
+            if old in flags:
+                flags.remove(old)
+                flags.add(new)
+
+    @callback
+    def async_remove_display(self, key: str) -> bool:
+        """Forget a display, unless it is connected right now."""
+        if key in (self.data or {}):
+            return False
+        self.displays.pop(key, None)
+        self._save()
+        self.async_update_listeners()
+        return True
+
+    def _save(self) -> None:
+        if self.entry.data.get(CONF_DISPLAYS) != self.displays:
+            self.hass.config_entries.async_update_entry(
+                self.entry, data={**self.entry.data, CONF_DISPLAYS: deepcopy(self.displays)}
+            )

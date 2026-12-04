@@ -36,6 +36,9 @@ is not required for anything this integration does. See
   the input source picker only for displays that expose an input source list.
   Displays without DDC, such as a MacBook's built-in screen, get a brightness
   light only.
+- Displays plugged in or unplugged after setup are picked up within about 10
+  seconds. An unplugged display's entities show as unavailable.
+- To delete a display you no longer use, unplug it, then delete its device.
 - Turning a display off uses BetterDisplay's `hardwareBacklight` command, which
   needs a display with DDC (or smart protocol) backlight support. Displays
   without it fall back to dimming to 0%.
@@ -84,7 +87,12 @@ One device per display, with up to four entities:
 - Config flow: host, port (default 55777), optional integration token.
 - `DataUpdateCoordinator` polls `GET /get?identifiers` (display list) plus
   `brightness`, `hardwareBacklight`, `volume` and `mute` per display every 10s.
-  The input source list is static, so it is read once per display.
+  The input source list is read each time a display connects (retried for up to a
+  minute while DDC is not answering yet).
+- A display is recognised by its macOS `UUID` and BetterDisplay `tagID`, so it keeps
+  its entities after a replug, and normally after a BetterDisplay settings reset.
+  Entities created by earlier versions are moved over automatically the next time
+  their display is connected; their entity IDs and history are kept.
 - `light.turn_off` calls `GET /set?tagID=<id>&hardwareBacklight=off`, which cuts
   the panel's backlight over DDC so the monitor actually powers down. Setting
   brightness to 0 instead only renders a black screen on a still-lit display.
@@ -161,5 +169,4 @@ Against the user's real Mac (BetterDisplay installed, one physical monitor,
 ## Files
 
 `custom_components/betterdisplay/`: `__init__.py`, `api.py`, `config_flow.py`,
-`const.py`, `coordinator.py`, `entity.py`, `light.py`, `number.py`, `select.py`,
-`switch.py`, `manifest.json`, `strings.json`, `translations/`, `brand/`.
+`const.py`, `coordinator.py`, `entity.py`, `identity.py`, `light.py`, `migration.py`, `number.py`, `select.py`, `switch.py`, `manifest.json`, `strings.json`, `translations/`, `brand/`.

@@ -4,3 +4,7 @@ DOMAIN = "betterdisplay"
 DEFAULT_PORT = 55777
 CONF_TOKEN = "token"
 UPDATE_INTERVAL_SECONDS = 10
+# Input list probes per connection before concluding a display has no DDC capabilities.
+INPUT_PROBE_ATTEMPTS = 6
+
+CONF_DISPLAYS = "displays"
