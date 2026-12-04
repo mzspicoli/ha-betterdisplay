@@ -161,6 +161,20 @@ class BetterDisplayClient:
         # `changeInputSource` is an action: BetterDisplay answers `/set` with `Failed.`
         await self._set("perform", tagID=tag_id, changeInputSource=source_id)
 
+    async def get_connected(self, tag_id: str) -> bool | None:
+        """Whether macOS has the display connected, or None if BetterDisplay can't say.
+
+        A display disconnected this way stays listed but answers nothing else.
+        """
+        raw = await self._get_optional_text(tagID=tag_id, connected=None)
+        if raw not in ("on", "off"):
+            return None
+        return raw == "on"
+
+    async def set_connected(self, tag_id: str, value: bool) -> None:
+        # Needs BetterDisplay Pro and a display whose connection it can manage.
+        await self._set(tagID=tag_id, connected="on" if value else "off")
+
     async def list_ddc_inputs(self, tag_id: str) -> dict[str, str]:
         """Map of input name -> VCP 0x60 value, for the inputs the monitor itself advertises.
 

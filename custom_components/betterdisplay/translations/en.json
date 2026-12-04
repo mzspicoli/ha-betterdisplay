@@ -60,6 +60,9 @@
     "switch": {
       "mute": {
         "name": "Mute"
+      },
+      "connected": {
+        "name": "Connected"
       }
     }
   },

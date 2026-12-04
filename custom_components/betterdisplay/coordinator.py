@@ -1,12 +1,14 @@
 """DataUpdateCoordinator for BetterDisplay."""
 from __future__ import annotations
 
+import asyncio
 from copy import deepcopy
 from datetime import timedelta
 import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -60,6 +62,8 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
         self.backlight_unsupported: set[str] = set()
         self._input_probes: dict[str, int] = {}
         self._failing: set[str] = set()
+        # Stops two switches turned off together from taking the last two screens.
+        self._connection_lock = asyncio.Lock()
 
     async def _async_update_data(self) -> dict[str, dict]:
         try:
@@ -126,9 +130,16 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
 
     async def _read_display(self, key: str, display: dict) -> dict:
         tag_id = display["tagID"]
+        connected = await self.client.get_connected(tag_id)
+        if connected is False:
+            # Disconnected in software: it answers nothing else until reconnected.
+            self._forget_connection(key)
+            unread = dict.fromkeys(("brightness", "backlight", "volume", "mute", "input"))
+            return {**display, **unread, "connected": False}
         await self._probe_inputs(key, tag_id)
         return {
             **display,
+            "connected": connected,
             "brightness": await self.client.get_brightness(tag_id),
             "backlight": await self.client.get_backlight(tag_id),
             "volume": await self.client.get_volume(tag_id),
@@ -170,7 +181,7 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
                 self._move_connection(key, target)
                 key = target
             features = {"brightness", *(old["features"] if old else ())}
-            features.update(f for f in ("volume", "mute") if display[f] is not None)
+            features.update(f for f in ("volume", "mute", "connected") if display[f] is not None)
             if self.input_sources.get(key):
                 features.add("input_source")
             self.displays[key] = make_record(display, sorted(features))
@@ -226,6 +237,29 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
         self._save()
         await self.async_request_refresh()
         return True
+
+    async def async_set_connected(self, key: str, value: bool) -> None:
+        """Connect or disconnect a display, never disconnecting the last one."""
+        async with self._connection_lock:
+            tag_id = self.data[key]["tagID"]
+            try:
+                if not value and not await self._another_connected(tag_id):
+                    raise HomeAssistantError(
+                        "This is the only connected display, so it has been left connected."
+                    )
+                await self.client.set_connected(tag_id, value)
+            except BetterDisplayError as err:
+                raise HomeAssistantError(
+                    f"BetterDisplay couldn't change the connection (it needs Pro): {err}"
+                ) from err
+        await self.async_request_refresh()
+
+    async def _another_connected(self, tag_id: str) -> bool:
+        # Asked afresh, and of every display, including ones not added to Home Assistant.
+        for display in await self.client.list_displays():
+            if display["tagID"] != tag_id and await self.client.get_connected(display["tagID"]) is not False:
+                return True
+        return False
 
     @callback
     def async_remove_display(self, key: str) -> bool:

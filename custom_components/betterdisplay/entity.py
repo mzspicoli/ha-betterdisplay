@@ -55,7 +55,11 @@ class BetterDisplayEntity(CoordinatorEntity[BetterDisplayCoordinator]):
 
     @property
     def available(self) -> bool:
-        return super().available and self._key in self.coordinator.data
+        return (
+            super().available
+            and self._key in self.coordinator.data
+            and self._display["connected"] is not False
+        )
 
     @property
     def _display(self) -> dict:

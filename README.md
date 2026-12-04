@@ -45,6 +45,10 @@ is not required for anything this integration does. See
   if you unplug it first. To have new displays added automatically instead, open
   the integration's **Configure** dialog and choose **Add it automatically**. That
   choice is kept until you change it.
+- Each display that BetterDisplay can disconnect gets a **Connected** switch.
+  Turning it off disconnects the display from macOS as if it were unplugged (this
+  needs BetterDisplay Pro); its other entities show as unavailable until it is
+  turned back on. The last connected display can't be turned off.
 - To delete a display you no longer use, unplug it, then delete its device.
 - Turning a display off uses BetterDisplay's `hardwareBacklight` command, which
   needs a display with DDC (or smart protocol) backlight support. Displays
@@ -83,13 +87,14 @@ plain HTTP -- no MQTT broker needed at all.
 
 ## What it does
 
-One device per display, with up to four entities:
+One device per display, with up to five entities:
 
 | Entity | BetterDisplay parameter | Notes |
 | --- | --- | --- |
 | `light.<display>` | `brightness`, `hardwareBacklight` | Brightness-only color mode. |
 | `number.<display>_volume` | `volume` | 0-100%, only for displays with DDC volume. |
 | `switch.<display>_mute` | `mute` | Only for displays with DDC volume. |
+| `switch.<display>_connected` | `connected` | Software disconnect. Needs BetterDisplay Pro. |
 | `select.<display>_input_source` | DDC `inputSelect`, or `changeInputSource` | See below. |
 
 - Config flow: host, port (default 55777), optional integration token.
