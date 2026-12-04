@@ -32,7 +32,6 @@ from .discovery import flow_unique_id, ignored_entry
 from .identity import make_record, match_displays
 
 CONF_AREA_ID = "area_id"
-CONF_IDENTIFY = "identify"
 
 STEP_USER_SCHEMA = vol.Schema(
     {
@@ -63,51 +62,57 @@ class BetterDisplayConfigFlow(ConfigFlow, domain=DOMAIN):
         self.context["title_placeholders"] = {"name": discovery_info["name"]}
         return await self.async_step_discovery_confirm()
 
-    async def async_step_discovery_confirm(self, user_input: dict[str, Any] | None = None) -> Any:
+    # The display's card opens on two buttons: Identify, or Continue to name it.
+    async def async_step_discovery_confirm(self, user_input: None = None) -> Any:
+        return self._discovery_menu("discovery_confirm")
+
+    async def async_step_discovery_failed(self, user_input: None = None) -> Any:
+        return self._discovery_menu("discovery_failed")
+
+    def _discovery_menu(self, step_id: str) -> Any:
+        return self.async_show_menu(
+            step_id=step_id,
+            menu_options=["identify", "details"],
+            description_placeholders={"name": self._discovery["name"]},
+        )
+
+    async def async_step_identify(self, user_input: None = None) -> Any:
+        coordinator = self.hass.data.get(DOMAIN, {}).get(self._discovery["entry_id"])
+        display = coordinator and coordinator.pending.get(self._discovery["key"])
+        if not display:
+            return self.async_abort(reason="not_connected")
+        if await self._identify(coordinator.client, display["tagID"]):
+            return await self.async_step_discovery_confirm()
+        return await self.async_step_discovery_failed()
+
+    async def async_step_details(self, user_input: dict[str, Any] | None = None) -> Any:
+        placeholders = {"name": self._discovery["name"]}
         if user_input is None:
-            return self._show_discovery_form()
+            schema = vol.Schema(
+                {
+                    vol.Optional(CONF_NAME, default=self._discovery["name"]): str,
+                    vol.Optional(CONF_AREA_ID): AreaSelector(),
+                }
+            )
+            return self.async_show_form(
+                step_id="details", data_schema=schema, description_placeholders=placeholders
+            )
         # The display joins the existing BetterDisplay entry, so no entry is created here.
         coordinator = self.hass.data.get(DOMAIN, {}).get(self._discovery["entry_id"])
         name = user_input.get(CONF_NAME, "").strip() or self._discovery["name"]
-        if user_input.get(CONF_IDENTIFY):
-            display = coordinator and coordinator.pending.get(self._discovery["key"])
-            if not display:
-                return self.async_abort(reason="not_connected")
-            errors = await self._identify(coordinator.client, display["tagID"])
-            return self._show_discovery_form(user_input, errors)
         if coordinator is None or not await coordinator.async_add_display(
             self._discovery["key"], name, user_input.get(CONF_AREA_ID)
         ):
             return self.async_abort(reason="not_connected")
         return self.async_abort(reason="display_added", description_placeholders={"name": name})
 
-    def _show_discovery_form(
-        self, typed: dict[str, Any] | None = None, errors: dict[str, str] | None = None
-    ) -> Any:
-        schema = vol.Schema(
-            {
-                vol.Optional(CONF_NAME, default=self._discovery["name"]): str,
-                vol.Optional(CONF_AREA_ID): AreaSelector(),
-                vol.Optional(CONF_IDENTIFY, default=False): bool,
-            }
-        )
-        if typed is not None:
-            # Keep the name and area, but untick identify so the next Submit adds.
-            schema = self.add_suggested_values_to_schema(schema, {**typed, CONF_IDENTIFY: False})
-        return self.async_show_form(
-            step_id="discovery_confirm",
-            data_schema=schema,
-            errors=errors,
-            description_placeholders={"name": self._discovery["name"]},
-        )
-
     @staticmethod
-    async def _identify(client: BetterDisplayClient, tag_id: str) -> dict[str, str]:
+    async def _identify(client: BetterDisplayClient, tag_id: str) -> bool:
         try:
             await client.identify(tag_id)
         except BetterDisplayError:
-            return {"base": "identify_failed"}
-        return {}
+            return False
+        return True
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> Any:
         errors: dict[str, str] = {}
@@ -131,44 +136,71 @@ class BetterDisplayConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._found = match_displays({}, displays)
                 if not self._found:
                     return self.async_create_entry(title=title, data=data)
-                return await self.async_step_displays()
+                return await self.async_step_choose()
 
         # Keep what was typed when the form is shown again after an error.
         schema = self.add_suggested_values_to_schema(STEP_USER_SCHEMA, user_input)
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
 
-    async def async_step_displays(self, user_input: dict[str, Any] | None = None) -> Any:
-        """Choose which of the connected displays to add."""
-        names = {key: make_record(display)["name"] for key, display in self._found.items()}
-        labels = {
+    # An "Identify" button for each connected display, then Continue to the tick list.
+    async def async_step_choose(self, user_input: None = None) -> Any:
+        return self._choose_menu("choose")
+
+    async def async_step_choose_failed(self, user_input: None = None) -> Any:
+        return self._choose_menu("choose_failed")
+
+    def _choose_menu(self, step_id: str) -> Any:
+        options = {
+            f"identify_{index}": f"Identify {label}"
+            for index, label in enumerate(self._labels().values())
+        }
+        return self.async_show_menu(step_id=step_id, menu_options={**options, "displays": "Continue"})
+
+    def __getattr__(self, attribute: str) -> Any:
+        """Provide the `async_step_identify_<n>` step behind each display's button."""
+        prefix, _, index = attribute.rpartition("_")
+        if prefix != "async_step_identify" or not index.isdigit():
+            raise AttributeError(attribute)
+
+        async def identify(user_input: None = None) -> Any:
+            display = list(self._found.values())[int(index)]
+            if await self._identify(self._client, display["tagID"]):
+                return await self.async_step_choose()
+            return await self.async_step_choose_failed()
+
+        return identify
+
+    def _names(self) -> dict[str, str]:
+        return {key: make_record(display)["name"] for key, display in self._found.items()}
+
+    def _labels(self) -> dict[str, str]:
+        """Display names, told apart by tag where two are the same."""
+        names = self._names()
+        return {
             key: f"{name} (tag {self._found[key]['tagID']})"
             if list(names.values()).count(name) > 1
             else name
             for key, name in names.items()
         }
-        errors: dict[str, str] = {}
-        if user_input is not None and (key := user_input.get(CONF_IDENTIFY)):
-            errors = await self._identify(self._client, self._found[key]["tagID"])
-        if user_input is None or user_input.get(CONF_IDENTIFY):
-            options = [SelectOptionDict(value=key, label=label) for key, label in labels.items()]
+
+    async def async_step_displays(self, user_input: dict[str, Any] | None = None) -> Any:
+        """Choose which of the connected displays to add."""
+        names = self._names()
+        if user_input is None:
+            options = [
+                SelectOptionDict(value=key, label=label) for key, label in self._labels().items()
+            ]
             schema = vol.Schema(
                 {
                     vol.Optional(CONF_DISPLAYS): SelectSelector(
                         SelectSelectorConfig(options=options, multiple=True, mode=SelectSelectorMode.LIST)
-                    ),
-                    vol.Optional(CONF_IDENTIFY): SelectSelector(
-                        SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN)
-                    ),
+                    )
                 }
             )
-            if user_input is None:
-                ticked = [key for key in names if ignored_entry(self.hass, f"display:{key}") is None]
-            else:
-                ticked = user_input.get(CONF_DISPLAYS, [])
+            ticked = [key for key in names if ignored_entry(self.hass, f"display:{key}") is None]
             return self.async_show_form(
                 step_id="displays",
                 data_schema=self.add_suggested_values_to_schema(schema, {CONF_DISPLAYS: ticked}),
-                errors=errors,
             )
         # With every box unticked the field may be left out altogether.
         chosen = user_input.get(CONF_DISPLAYS, [])
