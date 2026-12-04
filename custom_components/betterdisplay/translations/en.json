@@ -9,27 +9,61 @@
           "port": "Port",
           "token": "Integration token (optional)"
         }
+      },
+      "discovery_confirm": {
+        "title": "New display",
+        "description": "Add {name} to Home Assistant? To stop being asked about this display, close this dialog and choose Ignore on its card."
       }
     },
     "error": {
       "cannot_connect": "Could not reach BetterDisplay's HTTP integration at that host/port. Make sure BetterDisplay is running and Settings > Application > Integration > \"Enable integrated HTTP server\" is on."
     },
     "abort": {
-      "already_configured": "This BetterDisplay instance is already configured."
-    }
+      "already_configured": "This BetterDisplay instance is already configured.",
+      "display_added": "{name} was added to your BetterDisplay devices.",
+      "not_connected": "That display is no longer connected.",
+      "already_in_progress": "This display is already waiting to be added."
+    },
+    "flow_title": "{name}"
   },
   "entity": {
     "light": {
-      "brightness": { "name": "Brightness" }
+      "brightness": {
+        "name": "Brightness"
+      }
     },
     "number": {
-      "volume": { "name": "Volume" }
+      "volume": {
+        "name": "Volume"
+      }
     },
     "select": {
-      "input_source": { "name": "Input source" }
+      "input_source": {
+        "name": "Input source"
+      }
     },
     "switch": {
-      "mute": { "name": "Mute" }
+      "mute": {
+        "name": "Mute"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "BetterDisplay options",
+        "data": {
+          "new_displays": "When a new display is connected"
+        }
+      }
+    }
+  },
+  "selector": {
+    "new_displays": {
+      "options": {
+        "add": "Add it automatically",
+        "ask": "Ask me first (show it under Discovered)"
+      }
     }
   }
 }

@@ -38,6 +38,10 @@ is not required for anything this integration does. See
   light only.
 - Displays plugged in or unplugged after setup are picked up within about 10
   seconds. An unplugged display's entities show as unavailable.
+- By default new displays are added automatically. If you often connect to
+  monitors you don't want to keep, open the integration's **Configure** dialog and
+  choose **Ask me first**: each new display then appears under **Discovered**, where
+  you can add it or press **Ignore**. The card disappears if you unplug it first.
 - To delete a display you no longer use, unplug it, then delete its device.
 - Turning a display off uses BetterDisplay's `hardwareBacklight` command, which
   needs a display with DDC (or smart protocol) backlight support. Displays
@@ -169,4 +173,5 @@ Against the user's real Mac (BetterDisplay installed, one physical monitor,
 ## Files
 
 `custom_components/betterdisplay/`: `__init__.py`, `api.py`, `config_flow.py`,
-`const.py`, `coordinator.py`, `entity.py`, `identity.py`, `light.py`, `migration.py`, `number.py`, `select.py`, `switch.py`, `manifest.json`, `strings.json`, `translations/`, `brand/`.
+`const.py`, `coordinator.py`, `discovery.py`, `entity.py`, `identity.py`,
+`light.py`, `migration.py`, `number.py`, `select.py`, `switch.py`, `manifest.json`, `strings.json`, `translations/`, `brand/`.

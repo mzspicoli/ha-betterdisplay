@@ -4,12 +4,22 @@ from __future__ import annotations
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigFlow
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
 from homeassistant.const import CONF_HOST, CONF_PORT
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig, SelectSelectorMode
 
 from .api import BetterDisplayClient, BetterDisplayError
-from .const import CONF_TOKEN, DEFAULT_PORT, DOMAIN
+from .const import (
+    CONF_NEW_DISPLAYS,
+    CONF_TOKEN,
+    DEFAULT_PORT,
+    DOMAIN,
+    NEW_DISPLAYS_ADD,
+    NEW_DISPLAYS_ASK,
+)
+from .discovery import flow_unique_id
 
 STEP_USER_SCHEMA = vol.Schema(
     {
@@ -22,6 +32,33 @@ STEP_USER_SCHEMA = vol.Schema(
 
 class BetterDisplayConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return BetterDisplayOptionsFlow(config_entry)
+
+    async def async_step_integration_discovery(self, discovery_info: dict[str, str]) -> Any:
+        """A new display was connected and the user wants to be asked about it."""
+        entry = self.hass.config_entries.async_get_entry(discovery_info["entry_id"])
+        if entry is None:
+            return self.async_abort(reason="not_connected")
+        await self.async_set_unique_id(flow_unique_id(entry, discovery_info["key"]))
+        self._abort_if_unique_id_configured()
+        self._discovery = discovery_info
+        self.context["title_placeholders"] = {"name": discovery_info["name"]}
+        return await self.async_step_discovery_confirm()
+
+    async def async_step_discovery_confirm(self, user_input: dict[str, Any] | None = None) -> Any:
+        placeholders = {"name": self._discovery["name"]}
+        if user_input is None:
+            self._set_confirm_only()
+            return self.async_show_form(step_id="discovery_confirm", description_placeholders=placeholders)
+        # The display joins the existing BetterDisplay entry, so no entry is created here.
+        coordinator = self.hass.data.get(DOMAIN, {}).get(self._discovery["entry_id"])
+        if coordinator is None or not await coordinator.async_add_display(self._discovery["key"]):
+            return self.async_abort(reason="not_connected")
+        return self.async_abort(reason="display_added", description_placeholders=placeholders)
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> Any:
         errors: dict[str, str] = {}
@@ -40,3 +77,27 @@ class BetterDisplayConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(title="BetterDisplay", data=user_input)
 
         return self.async_show_form(step_id="user", data_schema=STEP_USER_SCHEMA, errors=errors)
+
+
+class BetterDisplayOptionsFlow(OptionsFlow):
+    def __init__(self, entry: ConfigEntry) -> None:
+        self._entry = entry
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> Any:
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_NEW_DISPLAYS,
+                    default=self._entry.options.get(CONF_NEW_DISPLAYS, NEW_DISPLAYS_ADD),
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[NEW_DISPLAYS_ADD, NEW_DISPLAYS_ASK],
+                        mode=SelectSelectorMode.LIST,
+                        translation_key=CONF_NEW_DISPLAYS,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema)

@@ -10,7 +10,15 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import BetterDisplayClient, BetterDisplayError
-from .const import CONF_DISPLAYS, DOMAIN, INPUT_PROBE_ATTEMPTS, UPDATE_INTERVAL_SECONDS
+from .const import (
+    CONF_DISPLAYS,
+    CONF_NEW_DISPLAYS,
+    DOMAIN,
+    INPUT_PROBE_ATTEMPTS,
+    NEW_DISPLAYS_ADD,
+    UPDATE_INTERVAL_SECONDS,
+)
+from .discovery import async_announce, async_withdraw, is_ignored
 from .identity import make_record, match_displays, new_key, uuid_of
 from .migration import async_rekey, legacy_records
 
@@ -30,11 +38,13 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
         self.entry = entry
         self.client = client
         # Displays that have been added to Home Assistant, connected or not.
+        self._first_run = CONF_DISPLAYS not in entry.data
         self.displays: dict[str, dict] = (
-            deepcopy(entry.data[CONF_DISPLAYS])
-            if CONF_DISPLAYS in entry.data
-            else legacy_records(hass, entry)
+            legacy_records(hass, entry) if self._first_run else deepcopy(entry.data[CONF_DISPLAYS])
         )
+        # Connected displays waiting for the user to add them from the "Discovered" list.
+        self.pending: dict[str, dict] = {}
+        self._announced: set[str] = set()
         # What follows describes one connection of a display, and is dropped when it ends.
         self._connections: dict[str, tuple] = {}
         self.input_sources: dict[str, dict[str, str]] = {}
@@ -48,10 +58,19 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
     async def _async_update_data(self) -> dict[str, dict]:
         try:
             matched = match_displays(self.displays, await self.client.list_displays())
+            adding = (
+                self._first_run
+                or self.entry.options.get(CONF_NEW_DISPLAYS, NEW_DISPLAYS_ADD) == NEW_DISPLAYS_ADD
+            )
+            wanted = {
+                key: display
+                for key, display in matched.items()
+                if key in self.displays or (adding and not is_ignored(self.hass, self.entry, key))
+            }
 
             results: dict[str, dict] = {}
             errors: dict[str, BetterDisplayError] = {}
-            for key, display in matched.items():
+            for key, display in wanted.items():
                 self._track_connection(key, display)
                 try:
                     results[key] = await self._read_display(key, display)
@@ -73,10 +92,14 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
             raise UpdateFailed(str(next(iter(errors.values()))))
         for key, err in errors.items():
             if key not in self._failing:
-                _LOGGER.warning("Could not read display %s: %s", matched[key].get("name", key), err)
+                _LOGGER.warning("Could not read display %s: %s", wanted[key].get("name", key), err)
         self._failing = set(errors)
 
+        # Worked out before `_remember` re-keys any legacy record.
+        pending = {} if adding else {k: d for k, d in matched.items() if k not in self.displays}
         results = self._remember(results)
+        self._update_pending(pending)
+        self._first_run = False
         self._save()
         return results
 
@@ -156,6 +179,24 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
                 flags.remove(old)
                 flags.add(new)
 
+    def _update_pending(self, pending: dict[str, dict]) -> None:
+        self.pending = pending
+        for key in self._announced - set(self.pending):
+            async_withdraw(self.hass, self.entry, key)
+        for key in set(self.pending) - self._announced:
+            async_announce(self.hass, self.entry, key, make_record(self.pending[key])["name"])
+        self._announced = set(self.pending)
+
+    async def async_add_display(self, key: str) -> bool:
+        """Add a display offered in the "Discovered" list."""
+        if (display := self.pending.pop(key, None)) is None:
+            return False
+        self.displays[key] = make_record(display, ["brightness"])
+        self._announced.discard(key)
+        self._save()
+        await self.async_request_refresh()
+        return True
+
     @callback
     def async_remove_display(self, key: str) -> bool:
         """Forget a display, unless it is connected right now."""
@@ -165,6 +206,12 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
         self._save()
         self.async_update_listeners()
         return True
+
+    @callback
+    def async_withdraw_all(self) -> None:
+        for key in self._announced:
+            async_withdraw(self.hass, self.entry, key)
+        self._announced = set()
 
     def _save(self) -> None:
         if self.entry.data.get(CONF_DISPLAYS) != self.displays:
