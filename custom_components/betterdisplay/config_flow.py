@@ -14,6 +14,7 @@ from .api import BetterDisplayClient, BetterDisplayError
 from .const import (
     CONF_NEW_DISPLAYS,
     CONF_TOKEN,
+    DEFAULT_NEW_DISPLAYS,
     DEFAULT_PORT,
     DOMAIN,
     NEW_DISPLAYS_ADD,
@@ -90,7 +91,7 @@ class BetterDisplayOptionsFlow(OptionsFlow):
             {
                 vol.Required(
                     CONF_NEW_DISPLAYS,
-                    default=self._entry.options.get(CONF_NEW_DISPLAYS, NEW_DISPLAYS_ADD),
+                    default=self._entry.options.get(CONF_NEW_DISPLAYS, DEFAULT_NEW_DISPLAYS),
                 ): SelectSelector(
                     SelectSelectorConfig(
                         options=[NEW_DISPLAYS_ADD, NEW_DISPLAYS_ASK],

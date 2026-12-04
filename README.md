@@ -38,10 +38,11 @@ is not required for anything this integration does. See
   light only.
 - Displays plugged in or unplugged after setup are picked up within about 10
   seconds. An unplugged display's entities show as unavailable.
-- By default new displays are added automatically. If you often connect to
-  monitors you don't want to keep, open the integration's **Configure** dialog and
-  choose **Ask me first**: each new display then appears under **Discovered**, where
-  you can add it or press **Ignore**. The card disappears if you unplug it first.
+- The displays connected when you set up the integration are added straight away.
+  After that, each new display appears under **Discovered**, where you can add it
+  or press **Ignore**; the card disappears if you unplug it first. To have new
+  displays added automatically instead, open the integration's **Configure** dialog
+  and choose **Add it automatically**. That choice is kept until you change it.
 - To delete a display you no longer use, unplug it, then delete its device.
 - Turning a display off uses BetterDisplay's `hardwareBacklight` command, which
   needs a display with DDC (or smart protocol) backlight support. Displays

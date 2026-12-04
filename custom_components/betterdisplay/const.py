@@ -11,3 +11,5 @@ CONF_DISPLAYS = "displays"
 CONF_NEW_DISPLAYS = "new_displays"
 NEW_DISPLAYS_ADD = "add"
 NEW_DISPLAYS_ASK = "ask"
+# Applies once the displays present at first setup have been added.
+DEFAULT_NEW_DISPLAYS = NEW_DISPLAYS_ASK

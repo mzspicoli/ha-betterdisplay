@@ -13,6 +13,7 @@ from .api import BetterDisplayClient, BetterDisplayError
 from .const import (
     CONF_DISPLAYS,
     CONF_NEW_DISPLAYS,
+    DEFAULT_NEW_DISPLAYS,
     DOMAIN,
     INPUT_PROBE_ATTEMPTS,
     NEW_DISPLAYS_ADD,
@@ -60,7 +61,7 @@ class BetterDisplayCoordinator(DataUpdateCoordinator[dict[str, dict]]):
             matched = match_displays(self.displays, await self.client.list_displays())
             adding = (
                 self._first_run
-                or self.entry.options.get(CONF_NEW_DISPLAYS, NEW_DISPLAYS_ADD) == NEW_DISPLAYS_ADD
+                or self.entry.options.get(CONF_NEW_DISPLAYS, DEFAULT_NEW_DISPLAYS) == NEW_DISPLAYS_ADD
             )
             wanted = {
                 key: display
