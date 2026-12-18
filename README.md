@@ -34,6 +34,8 @@ is not required for anything this integration does. See
 - Which entities appear depends on what the display reports over DDC. Volume and
   mute entities are only created for displays with hardware volume control, and
   the input source picker only for displays that expose an input source list.
+  Displays without DDC, such as a MacBook's built-in screen, get a brightness
+  light only.
 - Turning a display off uses BetterDisplay's `hardwareBacklight` command, which
   needs a display with DDC (or smart protocol) backlight support. Displays
   without it fall back to dimming to 0%.
@@ -77,7 +79,7 @@ One device per display, with up to four entities:
 | `light.<display>` | `brightness`, `hardwareBacklight` | Brightness-only color mode. |
 | `number.<display>_volume` | `volume` | 0-100%, only for displays with DDC volume. |
 | `switch.<display>_mute` | `mute` | Only for displays with DDC volume. |
-| `select.<display>_input_source` | `inputSourceList`, `changeInputSource` | Write-only, see below. |
+| `select.<display>_input_source` | DDC `inputSelect`, or `changeInputSource` | See below. |
 
 - Config flow: host, port (default 55777), optional integration token.
 - `DataUpdateCoordinator` polls `GET /get?identifiers` (display list) plus
@@ -93,12 +95,13 @@ One device per display, with up to four entities:
 
 > [!WARNING]
 > Switching the input source points the monitor at another device, so the Mac's
-> picture disappears until something switches it back. DDC input source is
-> write-only in practice (reading VCP `0x60` back fails on most Apple Silicon
-> connections), so the `select` entity reports the last value *it* sent and stays
-> `unknown` until then -- it cannot detect input changes made with the monitor's
-> own buttons. The option list comes straight from BetterDisplay and covers every
-> input DDC can address, not just the ports your monitor physically has.
+> picture disappears until something switches it back.
+
+The input list comes from the monitor's DDC capabilities string, and switching
+writes VCP `0x60` directly. The current input is read back where the connection
+allows it; otherwise the `select` entity shows the last value it sent. Displays
+without a readable capabilities string use BetterDisplay's `inputSourceList` and
+`changeInputSource`, whose list is a generic catalogue of inputs.
 
 ## Bugs found and fixed during testing against real hardware
 

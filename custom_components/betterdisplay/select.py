@@ -23,14 +23,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
 class BetterDisplayInputSourceSelect(BetterDisplayEntity, SelectEntity):
     """Input source picker.
 
-    DDC input source is write-only in practice -- reading VCP 0x60 back fails on most
-    Apple Silicon connections -- so the entity reports the last value it sent and is
-    `unknown` until something switches the input.
+    Reading the current input (VCP 0x60) works on some connections only. When it can't
+    be read, the entity reports the last value it sent and is `unknown` until something
+    switches the input.
     """
 
     def __init__(self, coordinator: BetterDisplayCoordinator, tag_id: str) -> None:
         super().__init__(coordinator, tag_id, "input_source")
-        self._attr_current_option: str | None = None
+        self._last_sent: str | None = None
 
     @property
     def _sources(self) -> dict[str, str]:
@@ -40,7 +40,19 @@ class BetterDisplayInputSourceSelect(BetterDisplayEntity, SelectEntity):
     def options(self) -> list[str]:
         return list(self._sources)
 
+    @property
+    def current_option(self) -> str | None:
+        value = self._display["input"]
+        if value is None:
+            return self._last_sent
+        return next((name for name, v in self._sources.items() if v == value), None)
+
     async def async_select_option(self, option: str) -> None:
-        await self.coordinator.client.set_input_source(self._tag_id, self._sources[option])
-        self._attr_current_option = option
+        client = self.coordinator.client
+        if self._tag_id in self.coordinator.ddc_input_displays:
+            await client.set_ddc_input(self._tag_id, self._sources[option])
+        else:
+            await client.set_input_source(self._tag_id, self._sources[option])
+        self._last_sent = option
         self.async_write_ha_state()
+        await self.coordinator.async_request_refresh()

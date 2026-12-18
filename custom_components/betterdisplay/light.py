@@ -85,7 +85,7 @@ class BetterDisplayBrightnessLight(BetterDisplayEntity, LightEntity):
         client = self.coordinator.client
         try:
             await client.set_backlight(self._tag_id, False)
-            if not await client.get_backlight(self._tag_id):
+            if await client.get_backlight(self._tag_id) is False:
                 return True
         except BetterDisplayError as err:
             _LOGGER.debug("Backlight control failed for %s: %s", self._tag_id, err)
