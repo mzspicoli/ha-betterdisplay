@@ -3,11 +3,30 @@
     "step": {
       "user": {
         "title": "Connect to BetterDisplay",
-        "description": "Enter the address of the Mac running BetterDisplay. Enable Settings > Application > Integration > \"Enable integrated HTTP server\" in BetterDisplay first.",
+        "description": "Enter the address of the Mac running BetterDisplay. Enable Settings > Application > Integration > \"Enable integrated HTTP server\" in BetterDisplay first. The HTTP server works without BetterDisplay Pro, but the Connected switch needs Pro (without it the switch is missing or unavailable), and BetterDisplay's licence requires business users to buy Pro after the trial.",
         "data": {
+          "name": "Computer name (optional)",
           "host": "Host",
           "port": "Port",
           "token": "Integration token (optional)"
+        },
+        "data_description": {
+          "name": "Useful if you have more than 1 computer with BetterDisplay"
+        }
+      },
+      "discovery_confirm": {
+        "title": "New display",
+        "description": "Name {name} and choose its area. To stop being asked about this display, close this dialog and choose Ignore on its card.",
+        "data": {
+          "name": "Name",
+          "area_id": "Area"
+        }
+      },
+      "displays": {
+        "title": "Choose displays",
+        "description": "Untick any display you don't want in Home Assistant. Unticked displays are listed as ignored, so you won't be asked about them again.",
+        "data": {
+          "displays": "Displays to add"
         }
       }
     },
@@ -15,21 +34,54 @@
       "cannot_connect": "Could not reach BetterDisplay's HTTP integration at that host/port. Make sure BetterDisplay is running and Settings > Application > Integration > \"Enable integrated HTTP server\" is on."
     },
     "abort": {
-      "already_configured": "This BetterDisplay instance is already configured."
-    }
+      "already_configured": "This BetterDisplay instance is already configured.",
+      "display_added": "{name} was added to your BetterDisplay devices.",
+      "not_connected": "That display is no longer connected.",
+      "already_in_progress": "This display is already waiting to be added."
+    },
+    "flow_title": "{name}"
   },
   "entity": {
     "light": {
-      "brightness": { "name": "Brightness" }
+      "brightness": {
+        "name": "Brightness"
+      }
     },
     "number": {
-      "volume": { "name": "Volume" }
+      "volume": {
+        "name": "Volume"
+      }
     },
     "select": {
-      "input_source": { "name": "Input source" }
+      "input_source": {
+        "name": "Input source"
+      }
     },
     "switch": {
-      "mute": { "name": "Mute" }
+      "mute": {
+        "name": "Mute"
+      },
+      "connected": {
+        "name": "Connected"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "BetterDisplay options",
+        "data": {
+          "new_displays": "When a new display is connected"
+        }
+      }
+    }
+  },
+  "selector": {
+    "new_displays": {
+      "options": {
+        "add": "Add it automatically",
+        "ask": "Ask me first (show it under Discovered)"
+      }
     }
   }
 }
